@@ -21,7 +21,7 @@ from .math_utils import make_transform
 G1_LOCAL_DIR = Path("~/masterarbeit/g1_description").expanduser()
 
 # 改成你本地真实 URDF 文件名
-G1_LOCAL_URDF = G1_LOCAL_DIR / "g1_29dof_rev_1_0_with_inspire_hand_FTP.urdf"
+G1_LOCAL_URDF = G1_LOCAL_DIR / "g1_29dof_rev_1_0_with_inspire_hand_DFQ.urdf"
 
 # mesh_path 给到描述根目录即可，让 URDF 内的 meshes/ 相对路径可解析
 G1_LOCAL_MESH_DIR = G1_LOCAL_DIR

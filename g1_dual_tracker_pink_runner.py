@@ -31,6 +31,11 @@ Usage examples
         --left-tracker-serial LHR-XXXXXXXX \
         --right-tracker-serial LHR-YYYYYYYY
 
+6) Enable wrist workspace clamp (recommended if collisions are unreliable):
+    ./isaaclab.sh -p scripts/teleop/g1_dual_tracker_pink_runner.py \
+        --input-source mock \
+        --enable-wrist-clamp
+
 Notes
 =====
 - Keep both trackers still for the initial auto-calibration.
@@ -69,12 +74,37 @@ parser.add_argument("--pos-scale", type=float, default=1.0)
 parser.add_argument("--disable-orientation", action="store_true")
 parser.add_argument("--debug", action="store_true")
 parser.add_argument("--control-decimation", type=int, default=4)
+parser.add_argument("--hand-only-test", action="store_true")
+parser.add_argument(
+    "--hand-test-motion",
+    type=str,
+    default="open_close",
+    choices=["open_close", "index_only", "thumb_only"],
+)
+parser.add_argument("--hand-test-period", type=float, default=3.0)
+parser.add_argument("--hand-test-max", type=float, default=0.8)
 
 # Mock input options
 parser.add_argument("--mock-motion-mode", type=str, default="circle", choices=["circle", "figure8", "reach", "noise"])
 parser.add_argument("--mock-translation-scale", type=float, default=0.10)
 parser.add_argument("--mock-orientation-scale-deg", type=float, default=20.0)
 parser.add_argument("--mock-frequency-hz", type=float, default=0.20)
+
+# Wrist workspace clamp (pelvis/base frame)
+parser.add_argument("--enable-wrist-clamp", action="store_true")
+parser.add_argument("--left-x-min", type=float, default=0.05)
+parser.add_argument("--left-x-max", type=float, default=0.45)
+parser.add_argument("--left-y-min", type=float, default=0.05)
+parser.add_argument("--left-y-max", type=float, default=0.35)
+parser.add_argument("--left-z-min", type=float, default=0.00)
+parser.add_argument("--left-z-max", type=float, default=0.45)
+
+parser.add_argument("--right-x-min", type=float, default=0.05)
+parser.add_argument("--right-x-max", type=float, default=0.45)
+parser.add_argument("--right-y-min", type=float, default=-0.35)
+parser.add_argument("--right-y-max", type=float, default=-0.05)
+parser.add_argument("--right-z-min", type=float, default=0.00)
+parser.add_argument("--right-z-max", type=float, default=0.45)
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -98,29 +128,38 @@ from g1_pink_teleop.mock_dual_trackers import MockDualTrackers
 from g1_pink_teleop.se3_calibrator import SE3DeltaCalibrator
 from g1_pink_teleop.g1_pink import build_pink_controller, transform_to_pin_se3
 from g1_pink_teleop.g1_scene import G1TeleopSceneCfg, g1_cfg
+from g1_pink_teleop.g1_hand_controller import build_g1_hand_controller
 
 VR_TO_ROBOT_ROT = np.array(
     [
-        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
         [1.0, 0.0, 0.0],
-        [0.0, -1.0, 0.0],
     ],
     dtype=np.float64,
 )
 
 # Alternative mapping kept for reference
-# VR_TO_ROBOT_ROT = np.array(
-#     [
-#         [0.0, 0.0, -1.0],
-#         [-1.0, 0.0, 0.0],
-#         [0.0, 1.0, 0.0],
-#     ],
-#     dtype=np.float64,
-# )
+#VR_TO_ROBOT_ROT = np.array(
+#    [
+#        [0.0, 0.0, -1.0],
+#        [-1.0, 0.0, 0.0],
+#        [0.0, 1.0, 0.0],
+#    ],
+#    dtype=np.float64,
+#)
+#VR_TO_ROBOT_ROT = np.array(
+#    [
+#        [-1.0, 0.0, 0.0],
+#        [0.0, 0.0, -1.0],
+#        [0.0, -1.0, 0.0],
+#    ],
+#    dtype=np.float64,
+#)
 
 # Tracker mounting compensation relative to the wrist frame.
 # Keep zero for the first run, and tune later if needed.
-LEFT_TRACKER_MOUNT_EULER_XYZ_DEG = np.array([0.0, 0.0, 0.0], dtype=np.float64)
+LEFT_TRACKER_MOUNT_EULER_XYZ_DEG = np.array([180.0, 0.0, 0.0], dtype=np.float64)
 RIGHT_TRACKER_MOUNT_EULER_XYZ_DEG = np.array([0.0, 0.0, 0.0], dtype=np.float64)
 LEFT_TRACKER_MOUNT_OFFSET_M = np.array([0.0, 0.0, 0.0], dtype=np.float64)
 RIGHT_TRACKER_MOUNT_OFFSET_M = np.array([0.0, 0.0, 0.0], dtype=np.float64)
@@ -170,6 +209,43 @@ def apply_mount(delta: np.ndarray, mount: np.ndarray) -> np.ndarray:
     """Apply static tracker-to-wrist mounting compensation."""
     return invert_transform(mount) @ delta @ mount
 
+def clamp_wrist_target_position(
+    target_T: np.ndarray,
+    x_min: float,
+    x_max: float,
+    y_min: float,
+    y_max: float,
+    z_min: float,
+    z_max: float,
+) -> np.ndarray:
+    """Clamp wrist target position in pelvis/base frame."""
+    out = target_T.copy()
+    out[0, 3] = np.clip(out[0, 3], x_min, x_max)
+    out[1, 3] = np.clip(out[1, 3], y_min, y_max)
+    out[2, 3] = np.clip(out[2, 3], z_min, z_max)
+    return out
+
+def apply_wrist_workspace_clamp(left_target: np.ndarray, right_target: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    left_target = clamp_wrist_target_position(
+        left_target,
+        x_min=args_cli.left_x_min,
+        x_max=args_cli.left_x_max,
+        y_min=args_cli.left_y_min,
+        y_max=args_cli.left_y_max,
+        z_min=args_cli.left_z_min,
+        z_max=args_cli.left_z_max,
+    )
+    right_target = clamp_wrist_target_position(
+        right_target,
+        x_min=args_cli.right_x_min,
+        x_max=args_cli.right_x_max,
+        y_min=args_cli.right_y_min,
+        y_max=args_cli.right_y_max,
+        z_min=args_cli.right_z_min,
+        z_max=args_cli.right_z_max,
+    )
+    return left_target, right_target
+
 def create_input_source():
     if args_cli.input_source == "mock":
         return MockDualTrackers(
@@ -186,6 +262,94 @@ def create_input_source():
         debug=args_cli.debug,
     )
 
+def print_actuator_debug_info():
+    print("[ACTUATORS] keys:", list(g1_cfg.actuators.keys()))
+    for name, cfg in g1_cfg.actuators.items():
+        expr = getattr(cfg, "joint_names_expr", None)
+        print(f"[ACTUATOR] {name}: joint_names_expr={expr}")
+
+def print_hand_actuator_params() -> None:
+    hands_cfg = g1_cfg.actuators.get("hands", None)
+    if hands_cfg is None:
+        print("[HAND_ACTUATOR] No 'hands' actuator group found in g1_cfg.actuators.")
+        return
+
+    for field_name in ("stiffness", "damping", "effort_limit_sim", "velocity_limit_sim"):
+        value = getattr(hands_cfg, field_name, None)
+        print(f"[HAND_ACTUATOR] {field_name}={value}")
+
+def print_hand_joint_limits(hand_ctrl) -> None:
+    debug_info = hand_ctrl.get_joint_debug_info()
+    left_names = debug_info["left_joint_names"]
+    right_names = debug_info["right_joint_names"]
+
+    def _print_side(side_name: str, joint_names: list[str], lower: np.ndarray | None, upper: np.ndarray | None) -> None:
+        if lower is None or upper is None:
+            print(f"[HAND_LIMITS] {side_name}: soft joint limits are not available.")
+            return
+
+        print(f"[HAND_LIMITS] {side_name}:")
+        for name, lo, hi in zip(joint_names, lower, upper):
+            lo_deg = np.degrees(float(lo))
+            hi_deg = np.degrees(float(hi))
+            print(
+                f"  - {name}: "
+                f"[{float(lo): .4f}, {float(hi): .4f}] rad | "
+                f"[{lo_deg: .2f}, {hi_deg: .2f}] deg"
+            )
+
+    _print_side("left", left_names, hand_ctrl.left_lower_limits, hand_ctrl.left_upper_limits)
+    _print_side("right", right_names, hand_ctrl.right_lower_limits, hand_ctrl.right_upper_limits)
+
+def make_hand_targets(value: float, motion: str) -> dict[str, float]:
+    value = float(np.clip(value, 0.0, 1.5))
+    open_hand = {
+        "thumb_opposition": 0.0,
+        "thumb_cmc": 0.0,
+        "thumb_mcp": 0.0,
+        "thumb_dip": 0.0,
+        "index_proximal": 0.0,
+        "index_distal": 0.0,
+        "middle_proximal": 0.0,
+        "middle_distal": 0.0,
+        "ring_proximal": 0.0,
+        "ring_distal": 0.0,
+        "pinky_proximal": 0.0,
+        "pinky_distal": 0.0,
+    }
+    if motion == "open_close":
+        close_hand = open_hand.copy()
+        close_hand.update(
+            {
+                "thumb_opposition": 0.5 * value,
+                "thumb_cmc": 0.4 * value,
+                "thumb_mcp": 0.8 * value,
+                "thumb_dip": 0.7 * value,
+                "index_proximal": 1.0 * value,
+                "index_distal": 1.0 * value,
+                "middle_proximal": 1.0 * value,
+                "middle_distal": 1.0 * value,
+                "ring_proximal": 1.0 * value,
+                "ring_distal": 1.0 * value,
+                "pinky_proximal": 1.0 * value,
+                "pinky_distal": 1.0 * value,
+            }
+        )
+        return close_hand
+    if motion == "index_only":
+        out = open_hand.copy()
+        out["index_proximal"] = 1.0 * value
+        out["index_distal"] = 1.0 * value
+        return out
+    if motion == "thumb_only":
+        out = open_hand.copy()
+        out["thumb_opposition"] = 0.7 * value
+        out["thumb_cmc"] = 0.5 * value
+        out["thumb_mcp"] = 1.0 * value
+        out["thumb_dip"] = 0.8 * value
+        return out
+    raise ValueError(f"Unsupported hand test motion: {motion}")
+
 def main():
     sim_cfg = sim_utils.SimulationCfg(device=args_cli.device)
     sim = SimulationContext(sim_cfg)
@@ -197,6 +361,9 @@ def main():
     sim.reset()
     scene.reset()
     scene.update(sim.get_physics_dt())
+
+    if args_cli.debug:
+        print_actuator_debug_info()
 
     robot = scene["robot"]
 
@@ -230,6 +397,56 @@ def main():
     if args_cli.debug:
         print("[INIT] settled root z:", robot.data.root_pos_w[0, 2].item())
 
+    if args_cli.hand_only_test:
+        hand_ctrl = build_g1_hand_controller(robot)
+        sim_dt = sim.get_physics_dt()
+        start_time = time.perf_counter()
+        last_print_time = 0.0
+
+        print("[INFO] Hand-only test mode is ENABLED.")
+        print(f"[INFO] Hand test motion: {args_cli.hand_test_motion}")
+        print(f"[INFO] Hand test period: {args_cli.hand_test_period:.2f}s")
+        print(f"[INFO] Hand test max target: {args_cli.hand_test_max:.2f}")
+        print("[INFO] Arms remain at the settled hold pose.")
+        print("[INFO] Press Ctrl+C to stop the hand-only test.")
+        print_hand_joint_limits(hand_ctrl)
+        print_hand_actuator_params()
+
+        if args_cli.debug:
+            print("[DEBUG] hand joint mapping:", hand_ctrl.get_joint_debug_info())
+
+        try:
+            while simulation_app.is_running():
+                elapsed = time.perf_counter() - start_time
+                phase = 0.5 * (1.0 + math.sin(2.0 * math.pi * elapsed / max(args_cli.hand_test_period, 1e-3)))
+                test_value = args_cli.hand_test_max * phase
+
+                left_targets = make_hand_targets(test_value, args_cli.hand_test_motion)
+                right_targets = make_hand_targets(test_value, args_cli.hand_test_motion)
+
+                full_target = hold_joint_pos.clone()
+                full_target = hand_ctrl.apply_to_full_target(
+                    full_target,
+                    left_targets=left_targets,
+                    right_targets=right_targets,
+                )
+                robot.set_joint_position_target(full_target)
+
+                now = time.perf_counter()
+                if args_cli.debug and now - last_print_time > 0.5:
+                    print(f"[DEBUG] hand_test_value={test_value:.3f}")
+                    print(f"[DEBUG] left_hand_targets={left_targets}")
+                    last_print_time = now
+
+                scene.write_data_to_sim()
+                sim.step()
+                scene.update(sim_dt)
+        except KeyboardInterrupt:
+            print("[INFO] User interrupted hand-only test.")
+        finally:
+            simulation_app.close()
+        return
+
     pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base = build_pink_controller(
         robot=robot,
         sim_device=sim.device,
@@ -253,6 +470,8 @@ def main():
 
     print(f"[INFO] Teleop input source: {args_cli.input_source}")
     print("[INFO] Teleop running. Keep both trackers steady for initial auto-calibration.")
+    if args_cli.enable_wrist_clamp:
+        print("[INFO] Wrist workspace clamp is ENABLED.")
 
     step_count = 0
     last_arm_joint_targets = None
@@ -277,7 +496,6 @@ def main():
             left_T_robot = convert_steamvr_to_robot_frame(left_T_vr)
             right_T_robot = convert_steamvr_to_robot_frame(right_T_vr)
 
-            just_calibrated = False
             if not calibrator.state.calibrated:
                 just_calibrated = calibrator.maybe_calibrate(left_T_robot, right_T_robot, True, True)
                 if just_calibrated:
@@ -306,13 +524,21 @@ def main():
                 dp_r = np.linalg.norm(right_delta[:3, 3])
                 print(f"[DEBUG] delta_norm L={dp_l:.4f} R={dp_r:.4f}")
 
-            left_target = left_wrist0_base @ left_delta
-            right_target = right_wrist0_base @ right_delta
+            raw_left_target = left_wrist0_base @ left_delta
+            raw_right_target = right_wrist0_base @ right_delta
+
+            left_target = raw_left_target
+            right_target = raw_right_target
+
+            if args_cli.enable_wrist_clamp:
+                left_target, right_target = apply_wrist_workspace_clamp(left_target, right_target)
 
             left_task.set_target(transform_to_pin_se3(left_target))
             right_task.set_target(transform_to_pin_se3(right_target))
 
             if args_cli.debug:
+                print(f"[DEBUG] raw_left_target_pos={raw_left_target[:3, 3]}")
+                print(f"[DEBUG] raw_right_target_pos={raw_right_target[:3, 3]}")
                 print(f"[DEBUG] left_target_pos={left_target[:3, 3]}")
                 print(f"[DEBUG] right_target_pos={right_target[:3, 3]}")
 

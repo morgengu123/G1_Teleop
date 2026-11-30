@@ -16,7 +16,7 @@ from isaaclab_assets.robots.unitree import G1_29DOF_CFG
 G1_LOCAL_DIR = Path("~/masterarbeit/g1_description").expanduser()
 
 # 改成你本地真实的 USD 文件名
-G1_LOCAL_USD = G1_LOCAL_DIR / "g1.usd"
+G1_LOCAL_USD = G1_LOCAL_DIR / "G1_Inspirehand.usd"
 
 if not G1_LOCAL_USD.is_file():
     raise FileNotFoundError(f"Local G1 USD not found: {G1_LOCAL_USD}")
@@ -29,6 +29,19 @@ if not G1_LOCAL_USD.is_file():
 g1_cfg = G1_29DOF_CFG.copy()
 g1_cfg.prim_path = "{ENV_REGEX_NS}/Robot"
 g1_cfg.spawn.usd_path = str(G1_LOCAL_USD)
+
+# The official hand actuator only covers thumb/index/middle.
+# Extend it so the local Inspire hand USD also drives ring/little joints.
+if "hands" in g1_cfg.actuators:
+    g1_cfg.actuators["hands"].joint_names_expr = [
+        ".*_thumb_.*",
+        ".*_index_.*",
+        ".*_middle_.*",
+        ".*_ring_.*",
+        ".*_little_.*",
+    ]
+    g1_cfg.actuators["hands"].stiffness = 100
+    g1_cfg.actuators["hands"].damping = 6
 
 # Keep upper-body teleop friendly settings
 if g1_cfg.spawn.articulation_props is not None:
