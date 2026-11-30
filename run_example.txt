@@ -1,0 +1,29 @@
+Windows part: python xrgame_udp_relay.py --listen-port 9002 --forward-ip 192.168.10.2 --forward-port 5000
+Ubuntu part:python stretchsense_to_inspire_rh56_runner.py --listen-ip 0.0.0.0  --listen-port 5000  --hand right  --publish-mode print  --print-status
+
+Windows 设置
+
+打开 控制面板 -> 网络和 Internet -> 网络和共享中心 -> 更改适配器设置
+找到有线网卡，通常叫 以太网
+右键 以太网 -> 属性
+双击 Internet 协议版本 4 (TCP/IPv4)
+选择 使用下面的 IP 地址
+填入：
+IP 地址：192.168.10.3
+子网掩码：255.255.255.0
+默认网关：留空
+DNS：留空
+点 确定 保存
+Ubuntu 设置
+
+桌面版最方便的是图形界面设置。
+打开 Settings -> Network
+找到有线网络 Wired
+点齿轮进入配置
+在 IPv4 里把方式改成 Manual
+添加：
+Address：192.168.10.2
+Netmask：255.255.255.0
+Gateway：留空
+DNS 可以留空
+保存后关闭再重新启用该有线连接

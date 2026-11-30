@@ -233,3 +233,4 @@ def build_g1_hand_controller(
     config: G1HandControllerConfig | None = None,
 ) -> G1HandController:
     return G1HandController(robot=robot, config=config)
+

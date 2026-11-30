@@ -106,14 +106,13 @@ class StretchSenseFeatureExtractorConfig:
     pip_weight: float = 0.55
     dip_weight: float = 0.45
     thumb_tip_weight: float = 0.15
-    thumb_opposition_tip_weight: float = 0.65
     thumb_opposition_axis: tuple[float, float, float] = (0.0, 1.0, 0.0)
     default_closed_values: Dict[str, float] = field(
         default_factory=lambda: {
             "thumb_cmc_flex": 35.0,
             "thumb_mcp_flex": 55.0,
             "thumb_dip_flex": 65.0,
-            "thumb_opposition": 0.035,
+            "thumb_opposition": 35.0,
             "index_proximal_flex": 75.0,
             "index_distal_flex": 95.0,
             "middle_proximal_flex": 80.0,
@@ -137,7 +136,6 @@ class StretchSenseFeatureExtractor:
     def __init__(self, config: Optional[StretchSenseFeatureExtractorConfig] = None) -> None:
         self.config = config if config is not None else StretchSenseFeatureExtractorConfig()
         self._open_reference_quats: Dict[str, np.ndarray] = {}
-        self._open_reference_thumb_pinch_distance: Optional[float] = None
         self._closed_reference_values: Optional[Dict[str, float]] = None
 
     def capture_open_reference(self, frame: HandKinematicFrame) -> None:
@@ -146,7 +144,6 @@ class StretchSenseFeatureExtractor:
             name: _quat_to_np(joint.orientation)
             for name, joint in joints.items()
         }
-        self._open_reference_thumb_pinch_distance = self._thumb_pinch_distance(joints)
 
     def capture_closed_reference(self, frame: HandKinematicFrame) -> None:
         raw = self.extract_raw(frame)
@@ -154,7 +151,6 @@ class StretchSenseFeatureExtractor:
 
     def clear_calibration(self) -> None:
         self._open_reference_quats.clear()
-        self._open_reference_thumb_pinch_distance = None
         self._closed_reference_values = None
 
     def has_open_reference(self) -> bool:
@@ -176,7 +172,9 @@ class StretchSenseFeatureExtractor:
                 1.0 - self.config.thumb_tip_weight,
                 self.config.thumb_tip_weight,
             ),
-            "thumb_opposition": self._thumb_opposition_distance(joints),
+            "thumb_opposition": abs(
+                self._joint_axis_deg(joints, "thumb_cmc", self.config.thumb_opposition_axis)
+            ),
             "index_proximal_flex": self._joint_angle_deg(joints, "index_mcp"),
             "index_distal_flex": self._finger_distal_flex(joints, "index"),
             "middle_proximal_flex": self._joint_angle_deg(joints, "middle_mcp"),
@@ -226,11 +224,9 @@ class StretchSenseFeatureExtractor:
             "index_mcp",
             "index_pip",
             "index_dip",
-            "index_tip",
             "middle_mcp",
             "middle_pip",
             "middle_dip",
-            "middle_tip",
             "ring_mcp",
             "ring_pip",
             "ring_dip",
@@ -267,29 +263,6 @@ class StretchSenseFeatureExtractor:
         if reference is None:
             reference = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
         return _relative_rotvec_deg(reference, current)
-
-    def _thumb_opposition_distance(self, joint_map: Mapping[str, object]) -> float:
-        open_distance = self._open_reference_thumb_pinch_distance
-        if open_distance is None:
-            open_distance = self._thumb_pinch_distance(joint_map)
-        current_distance = self._thumb_pinch_distance(joint_map)
-        return max(0.0, open_distance - current_distance)
-
-    def _thumb_pinch_distance(self, joint_map: Mapping[str, object]) -> float:
-        thumb_tip = self._joint_position_np(joint_map, "thumb_tip")
-        index_tip = self._joint_position_np(joint_map, "index_tip")
-        middle_tip = self._joint_position_np(joint_map, "middle_tip")
-        return float(
-            min(
-                np.linalg.norm(thumb_tip - index_tip),
-                np.linalg.norm(thumb_tip - middle_tip),
-            )
-        )
-
-    @staticmethod
-    def _joint_position_np(joint_map: Mapping[str, object], joint_name: str) -> np.ndarray:
-        pos = joint_map[joint_name].position
-        return np.array([pos.x, pos.y, pos.z], dtype=np.float64)
 
     def _finger_distal_flex(self, joint_map: Mapping[str, object], finger_prefix: str) -> float:
         pip = self._joint_angle_deg(joint_map, f"{finger_prefix}_pip")
