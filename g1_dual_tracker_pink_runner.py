@@ -126,7 +126,14 @@ from g1_pink_teleop.math_utils import (
 from g1_pink_teleop.openvr_dual_trackers import DualOpenVRTrackers
 from g1_pink_teleop.mock_dual_trackers import MockDualTrackers
 from g1_pink_teleop.se3_calibrator import SE3DeltaCalibrator
-from g1_pink_teleop.g1_pink import build_pink_controller, transform_to_pin_se3
+from g1_pink_teleop.g1_pink import (
+    PINK_BASE_FRAME,
+    PINK_LEFT_WRIST_FRAME,
+    PINK_RIGHT_WRIST_FRAME,
+    build_pink_controller,
+    pin_se3_to_transform,
+    transform_to_pin_se3,
+)
 from g1_pink_teleop.g1_scene import G1TeleopSceneCfg, g1_cfg
 from g1_pink_teleop.g1_hand_controller import build_g1_hand_controller
 
@@ -476,6 +483,7 @@ def main():
     step_count = 0
     last_arm_joint_targets = None
     control_dt = sim_dt * args_cli.control_decimation
+    arm_tracking_frozen = False
 
     try:
         while simulation_app.is_running():
@@ -483,11 +491,20 @@ def main():
 
             if not (left_valid and right_valid):
                 now = time.time()
-                if now - last_wait_print > 1.0:
+                if not arm_tracking_frozen:
+                    arm_tracking_frozen = True
+                    calibrator.reset()
+                    print("[WARN] Tracker lost. Freezing current arm pose and waiting for tracking recovery.")
+                elif now - last_wait_print > 1.0:
                     print("[WARN] Waiting for both tracker poses to become valid...")
                     last_wait_print = now
 
-                robot.set_joint_position_target(hold_joint_pos)
+                if last_arm_joint_targets is not None:
+                    full_target = hold_joint_pos.clone()
+                    full_target[0, controlled_joint_indices] = last_arm_joint_targets
+                    robot.set_joint_position_target(full_target)
+                else:
+                    robot.set_joint_position_target(hold_joint_pos)
                 scene.write_data_to_sim()
                 sim.step()
                 scene.update(sim_dt)
@@ -495,6 +512,19 @@ def main():
 
             left_T_robot = convert_steamvr_to_robot_frame(left_T_vr)
             right_T_robot = convert_steamvr_to_robot_frame(right_T_vr)
+
+            if arm_tracking_frozen:
+                curr_joint_pos = robot.data.joint_pos[0].detach().cpu().numpy()
+                pink_ctrl.compute(curr_joint_pos=curr_joint_pos, dt=control_dt)
+                left_wrist0_base = pin_se3_to_transform(
+                    pink_ctrl.pink_configuration.get_transform(PINK_LEFT_WRIST_FRAME, PINK_BASE_FRAME)
+                )
+                right_wrist0_base = pin_se3_to_transform(
+                    pink_ctrl.pink_configuration.get_transform(PINK_RIGHT_WRIST_FRAME, PINK_BASE_FRAME)
+                )
+                calibrator.reset()
+                arm_tracking_frozen = False
+                print("[INFO] Tracker recovered. Recalibrating arms from the current frozen pose.")
 
             if not calibrator.state.calibrated:
                 just_calibrated = calibrator.maybe_calibrate(left_T_robot, right_T_robot, True, True)

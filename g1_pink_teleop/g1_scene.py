@@ -16,7 +16,7 @@ from isaaclab_assets.robots.unitree import G1_29DOF_CFG
 G1_LOCAL_DIR = Path("~/masterarbeit/g1_description").expanduser()
 
 # 改成你本地真实的 USD 文件名
-G1_LOCAL_USD = G1_LOCAL_DIR / "G1_Inspirehand.usd"
+G1_LOCAL_USD = G1_LOCAL_DIR / "g1.usd"
 
 if not G1_LOCAL_USD.is_file():
     raise FileNotFoundError(f"Local G1 USD not found: {G1_LOCAL_USD}")
@@ -67,3 +67,4 @@ class G1TeleopSceneCfg(InteractiveSceneCfg):
     )
 
     robot = g1_cfg
+
