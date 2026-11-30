@@ -86,17 +86,25 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
     left_task = LocalFrameTask(
         frame=PINK_LEFT_WRIST_FRAME,
         base_link_frame_name=PINK_BASE_FRAME,
+#        position_cost=8.0,
+#        orientation_cost=2.0,
+#        lm_damping=10.0,
+#        gain=0.5,
         position_cost=8.0,
         orientation_cost=2.0,
-        lm_damping=10.0,
+        lm_damping=2.0,
         gain=0.5,
     )
     right_task = LocalFrameTask(
         frame=PINK_RIGHT_WRIST_FRAME,
         base_link_frame_name=PINK_BASE_FRAME,
+#        position_cost=8.0,
+#        orientation_cost=2.0,
+#        lm_damping=10.0,
+#        gain=0.5,
         position_cost=8.0,
         orientation_cost=2.0,
-        lm_damping=10.0,
+        lm_damping=2.0,
         gain=0.5,
     )
     posture_task = NullSpacePostureTask(

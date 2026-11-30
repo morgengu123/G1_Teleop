@@ -74,7 +74,7 @@ parser.add_argument("--right-tracker-serial", type=str, default=None)
 parser.add_argument("--pos-scale", type=float, default=1.0)
 parser.add_argument("--disable-orientation", action="store_true")
 parser.add_argument("--debug", action="store_true")
-parser.add_argument("--control-decimation", type=int, default=4)
+parser.add_argument("--control-decimation", type=int, default=1)
 parser.add_argument(
     "--log-ik-csv",
     type=str,
@@ -756,4 +756,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
