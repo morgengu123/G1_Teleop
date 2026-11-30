@@ -45,6 +45,7 @@ import math
 import os
 import sys
 import time
+import torch
 
 import eigenpy
 
@@ -67,6 +68,7 @@ parser.add_argument("--right-tracker-serial", type=str, default=None)
 parser.add_argument("--pos-scale", type=float, default=1.0)
 parser.add_argument("--disable-orientation", action="store_true")
 parser.add_argument("--debug", action="store_true")
+parser.add_argument("--control-decimation", type=int, default=4)
 
 # Mock input options
 parser.add_argument("--mock-motion-mode", type=str, default="circle", choices=["circle", "figure8", "reach", "noise"])
@@ -203,6 +205,15 @@ def main():
     sim.step()
     scene.update(sim.get_physics_dt())
 
+    # 先让机器人在当前配置下稳定几帧，再冻结为全身保持姿态
+    for _ in range(20):
+        robot.set_joint_position_target(default_joint_pos)
+        scene.write_data_to_sim()
+        sim.step()
+        scene.update(sim.get_physics_dt())
+
+    hold_joint_pos = robot.data.joint_pos.clone()
+
     pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base = build_pink_controller(
         robot=robot,
         sim_device=sim.device,
@@ -227,6 +238,9 @@ def main():
     print(f"[INFO] Teleop input source: {args_cli.input_source}")
     print("[INFO] Teleop running. Keep both trackers steady for initial auto-calibration.")
 
+    step_count = 0
+    last_arm_joint_targets = None
+    control_dt = sim_dt * args_cli.control_decimation
     try:
         while simulation_app.is_running():
             (left_T_vr, left_valid), (right_T_vr, right_valid) = trackers.poll()
@@ -237,7 +251,7 @@ def main():
                     print("[WARN] Waiting for both tracker poses to become valid...")
                     last_wait_print = now
 
-                robot.set_joint_position_target(default_joint_pos)
+                robot.set_joint_position_target(hold_joint_pos)
                 scene.write_data_to_sim()
                 sim.step()
                 scene.update(sim_dt)
@@ -256,7 +270,7 @@ def main():
                         print("[DEBUG] right_wrist0_base:\n", right_wrist0_base)
 
             if not calibrator.state.calibrated:
-                robot.set_joint_position_target(default_joint_pos)
+                robot.set_joint_position_target(hold_joint_pos)
                 scene.write_data_to_sim()
                 sim.step()
                 scene.update(sim_dt)
@@ -269,23 +283,42 @@ def main():
 
             left_delta = scaled_delta(left_delta, args_cli.pos_scale, not args_cli.disable_orientation)
             right_delta = scaled_delta(right_delta, args_cli.pos_scale, not args_cli.disable_orientation)
+            
+            if args_cli.debug:
+                dp_l = np.linalg.norm(left_delta[:3, 3])
+                dp_r = np.linalg.norm(right_delta[:3, 3])
+                print(f"[DEBUG] delta_norm L={dp_l:.4f} R={dp_r:.4f}")
 
             left_target = left_wrist0_base @ left_delta
             right_target = right_wrist0_base @ right_delta
 
             left_task.set_target(transform_to_pin_se3(left_target))
             right_task.set_target(transform_to_pin_se3(right_target))
+            
+            if args_cli.debug:
+                print(f"[DEBUG] left_target_pos={left_target[:3, 3]}")
+                print(f"[DEBUG] right_target_pos={right_target[:3, 3]}")
 
-            curr_joint_pos = robot.data.joint_pos[0].detach().cpu().numpy()
-            arm_joint_targets = pink_ctrl.compute(curr_joint_pos=curr_joint_pos, dt=sim_dt)
+            if step_count % args_cli.control_decimation == 0:
+                curr_joint_pos = robot.data.joint_pos[0].detach().cpu().numpy()
+                last_arm_joint_targets = pink_ctrl.compute(curr_joint_pos=curr_joint_pos, dt=control_dt)
 
-            full_target = default_joint_pos.clone()
-            full_target[0, controlled_joint_indices] = arm_joint_targets
+                if args_cli.debug:
+                    curr_ctrl = robot.data.joint_pos[0, controlled_joint_indices].detach()
+                    max_delta = torch.max(torch.abs(last_arm_joint_targets - curr_ctrl)).item()
+                    print(f"[DEBUG] arm_target_max_delta={max_delta:.3e} (control_dt={control_dt:.4f})")
 
-            robot.set_joint_position_target(full_target)
+            if last_arm_joint_targets is not None:
+                full_target = hold_joint_pos.clone()
+                full_target[0, controlled_joint_indices] = last_arm_joint_targets
+                robot.set_joint_position_target(full_target)
+            else:
+                robot.set_joint_position_target(hold_joint_pos)
             scene.write_data_to_sim()
             sim.step()
             scene.update(sim_dt)
+            
+            step_count += 1
 
     except KeyboardInterrupt:
         print("[INFO] User interrupted teleoperation.")

@@ -108,11 +108,31 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
         device=sim_device,
         controlled_joint_indices=controlled_joint_indices,
     )
+    
+    #vl_ctrl = np.array(pink_ctrl.pink_configuration.model.velocityLimit, dtype=np.float64)
+    #print("[PINK] controlled velocityLimit min/max:", float(vl_ctrl.min()), float(vl_ctrl.max()))
+
+    # IMPORTANT:
+    # PinkIKControllerCfg may deepcopy task objects, so the task instances actually used by the
+    # controller are the ones stored inside pink_ctrl.cfg.variable_input_tasks.
+    controller_left_task = pink_ctrl.cfg.variable_input_tasks[0]
+    controller_right_task = pink_ctrl.cfg.variable_input_tasks[1]
+
+    #print("[PINK] left task same object:", left_task is controller_left_task)
+    #print("[PINK] right task same object:", right_task is controller_right_task)
 
     left_neutral_se3 = pink_ctrl.pink_configuration.get_transform(PINK_LEFT_WRIST_FRAME, PINK_BASE_FRAME)
     right_neutral_se3 = pink_ctrl.pink_configuration.get_transform(PINK_RIGHT_WRIST_FRAME, PINK_BASE_FRAME)
 
     left_wrist0_base = pin_se3_to_transform(left_neutral_se3)
     right_wrist0_base = pin_se3_to_transform(right_neutral_se3)
+    
+    return (
+        pink_ctrl,
+        controller_left_task,
+        controller_right_task,
+        controlled_joint_indices,
+        left_wrist0_base,
+        right_wrist0_base,
+    )
 
-    return pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base
