@@ -134,7 +134,7 @@ from g1_pink_teleop.g1_pink import (
     pin_se3_to_transform,
     transform_to_pin_se3,
 )
-from g1_pink_teleop.g1_scene import G1TeleopSceneCfg, g1_cfg
+from g1_pink_teleop.g1_pickplace_scene import G1PickPlaceSceneCfg, g1_cfg
 from g1_pink_teleop.g1_hand_controller import build_g1_hand_controller
 
 VR_TO_ROBOT_ROT = np.array(
@@ -362,7 +362,7 @@ def main():
     sim = SimulationContext(sim_cfg)
     sim.set_camera_view([2.5, -2.5, 2.0], [0.0, 0.0, 0.9])
 
-    scene_cfg = G1TeleopSceneCfg(num_envs=1, env_spacing=2.0, replicate_physics=True)
+    scene_cfg = G1PickPlaceSceneCfg(num_envs=1, env_spacing=2.0, replicate_physics=True)
     scene = InteractiveScene(scene_cfg)
 
     sim.reset()
@@ -602,3 +602,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

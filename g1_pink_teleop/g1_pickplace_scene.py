@@ -60,12 +60,13 @@ class G1PickPlaceSceneCfg(InteractiveSceneCfg):
         ),
     )
 
-    dome_light = AssetBaseCfg(
-        prim_path="/World/Light",
-        spawn=sim_utils.DomeLightCfg(
-            intensity=3000.0,
-            color=(0.75, 0.75, 0.75),
-        ),
-    )
+    #dome_light = AssetBaseCfg(
+     #   prim_path="/World/Light",
+      #  spawn=sim_utils.DomeLightCfg(
+        #    intensity=3000.0,
+         #   color=(0.75, 0.75, 0.75),
+        #),
+    #)
 
     robot = g1_cfg
+

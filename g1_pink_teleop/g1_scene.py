@@ -48,7 +48,7 @@ if g1_cfg.spawn.articulation_props is not None:
     g1_cfg.spawn.articulation_props.fix_root_link = True
 
 if g1_cfg.spawn.rigid_props is not None:
-    g1_cfg.spawn.rigid_props.disable_gravity = True
+#    g1_cfg.spawn.rigid_props.disable_gravity = True
     g1_cfg.spawn.rigid_props.max_depenetration_velocity = 5.0
 
 @configclass
