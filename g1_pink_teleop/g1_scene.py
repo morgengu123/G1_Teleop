@@ -1,25 +1,56 @@
-from isaaclab.assets import ArticulationCfg, AssetBaseCfg
+# scripts/teleop/g1_pink_teleop/g1_scene.py
+from __future__ import annotations
+
+from pathlib import Path
+
+import isaaclab.sim as sim_utils
+from isaaclab.assets import AssetBaseCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.utils import configclass
-import isaaclab.sim as sim_utils
 from isaaclab_assets.robots.unitree import G1_29DOF_CFG
 
-g1_cfg = G1_29DOF_CFG.replace(
-    prim_path="{ENV_REGEX_NS}/Robot",
-    init_state=ArticulationCfg.InitialStateCfg(pos=(0.0, 0.0, 0.76), rot=(1.0, 0.0, 0.0, 0.0)),
-)
+# -----------------------------------------------------------------------------
+# Local asset path
+# -----------------------------------------------------------------------------
+
+G1_LOCAL_DIR = Path("~/masterarbeit/g1_description").expanduser()
+
+# 改成你本地真实的 USD 文件名
+G1_LOCAL_USD = G1_LOCAL_DIR / "g1.usd"
+
+if not G1_LOCAL_USD.is_file():
+    raise FileNotFoundError(f"Local G1 USD not found: {G1_LOCAL_USD}")
+
+# -----------------------------------------------------------------------------
+# Start from the official G1 cfg so we KEEP actuators and other required fields.
+# Only replace the USD path and scene prim path.
+# -----------------------------------------------------------------------------
+
+g1_cfg = G1_29DOF_CFG.copy()
+g1_cfg.prim_path = "{ENV_REGEX_NS}/Robot"
+g1_cfg.spawn.usd_path = str(G1_LOCAL_USD)
+
+# Keep upper-body teleop friendly settings
+if g1_cfg.spawn.articulation_props is not None:
+    g1_cfg.spawn.articulation_props.fix_root_link = True
+
+if g1_cfg.spawn.rigid_props is not None:
+    g1_cfg.spawn.rigid_props.disable_gravity = True
+    g1_cfg.spawn.rigid_props.max_depenetration_velocity = 5.0
 
 @configclass
 class G1TeleopSceneCfg(InteractiveSceneCfg):
-    ground = AssetBaseCfg(prim_path="/World/defaultGroundPlane", spawn=sim_utils.GroundPlaneCfg())
+    ground = AssetBaseCfg(
+        prim_path="/World/defaultGroundPlane",
+        spawn=sim_utils.GroundPlaneCfg(),
+    )
+
     dome_light = AssetBaseCfg(
         prim_path="/World/Light",
-        spawn=sim_utils.DomeLightCfg(intensity=3000.0, color=(0.75, 0.75, 0.75)),
+        spawn=sim_utils.DomeLightCfg(
+            intensity=3000.0,
+            color=(0.75, 0.75, 0.75),
+        ),
     )
-    robot: ArticulationCfg = g1_cfg
 
-    def __post_init__(self):
-        if self.robot.spawn.articulation_props is not None:
-            self.robot.spawn.articulation_props.fix_root_link = True
-        if self.robot.spawn.rigid_props is not None:
-            self.robot.spawn.rigid_props.disable_gravity = True
+    robot = g1_cfg

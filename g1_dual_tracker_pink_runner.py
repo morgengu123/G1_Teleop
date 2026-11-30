@@ -45,8 +45,8 @@ import math
 import os
 import sys
 import time
-import torch
 
+import torch
 import eigenpy
 
 if hasattr(eigenpy, "switchToNumpyArray"):
@@ -85,7 +85,6 @@ simulation_app = app_launcher.app
 import isaaclab.sim as sim_utils
 from isaaclab.scene import InteractiveScene
 from isaaclab.sim import SimulationContext
-from isaaclab_assets.robots.unitree import G1_29DOF_CFG
 
 from g1_pink_teleop.math_utils import (
     change_basis_position,
@@ -98,16 +97,26 @@ from g1_pink_teleop.openvr_dual_trackers import DualOpenVRTrackers
 from g1_pink_teleop.mock_dual_trackers import MockDualTrackers
 from g1_pink_teleop.se3_calibrator import SE3DeltaCalibrator
 from g1_pink_teleop.g1_pink import build_pink_controller, transform_to_pin_se3
-from g1_pink_teleop.g1_scene import G1TeleopSceneCfg
+from g1_pink_teleop.g1_scene import G1TeleopSceneCfg, g1_cfg
 
 VR_TO_ROBOT_ROT = np.array(
     [
         [0.0, 0.0, -1.0],
-        [-1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0],
     ],
     dtype=np.float64,
 )
+
+# Alternative mapping kept for reference
+# VR_TO_ROBOT_ROT = np.array(
+#     [
+#         [0.0, 0.0, -1.0],
+#         [-1.0, 0.0, 0.0],
+#         [0.0, 1.0, 0.0],
+#     ],
+#     dtype=np.float64,
+# )
 
 # Tracker mounting compensation relative to the wrist frame.
 # Keep zero for the first run, and tune later if needed.
@@ -191,7 +200,7 @@ def main():
 
     robot = scene["robot"]
 
-    # Initialize root and joints to default state.
+    # Initialize root and joints from the asset defaults.
     default_root_state = robot.data.default_root_state.clone()
     default_root_state[:, :3] += scene.env_origins
     robot.write_root_pose_to_sim(default_root_state[:, :7])
@@ -205,7 +214,11 @@ def main():
     sim.step()
     scene.update(sim.get_physics_dt())
 
-    # 先让机器人在当前配置下稳定几帧，再冻结为全身保持姿态
+    if args_cli.debug:
+        print("[INIT] asset default root state:", robot.data.default_root_state[0, :7])
+        print("[INIT] asset default root z:", robot.data.default_root_state[0, 2].item())
+
+    # Let the robot settle for a few frames, then freeze the current full-body pose.
     for _ in range(20):
         robot.set_joint_position_target(default_joint_pos)
         scene.write_data_to_sim()
@@ -214,10 +227,13 @@ def main():
 
     hold_joint_pos = robot.data.joint_pos.clone()
 
+    if args_cli.debug:
+        print("[INIT] settled root z:", robot.data.root_pos_w[0, 2].item())
+
     pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base = build_pink_controller(
         robot=robot,
         sim_device=sim.device,
-        robot_cfg=G1_29DOF_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot"),
+        robot_cfg=g1_cfg,
     )
 
     left_mount = make_transform(
@@ -241,6 +257,7 @@ def main():
     step_count = 0
     last_arm_joint_targets = None
     control_dt = sim_dt * args_cli.control_decimation
+
     try:
         while simulation_app.is_running():
             (left_T_vr, left_valid), (right_T_vr, right_valid) = trackers.poll()
@@ -283,7 +300,7 @@ def main():
 
             left_delta = scaled_delta(left_delta, args_cli.pos_scale, not args_cli.disable_orientation)
             right_delta = scaled_delta(right_delta, args_cli.pos_scale, not args_cli.disable_orientation)
-            
+
             if args_cli.debug:
                 dp_l = np.linalg.norm(left_delta[:3, 3])
                 dp_r = np.linalg.norm(right_delta[:3, 3])
@@ -294,7 +311,7 @@ def main():
 
             left_task.set_target(transform_to_pin_se3(left_target))
             right_task.set_target(transform_to_pin_se3(right_target))
-            
+
             if args_cli.debug:
                 print(f"[DEBUG] left_target_pos={left_target[:3, 3]}")
                 print(f"[DEBUG] right_target_pos={right_target[:3, 3]}")
@@ -314,10 +331,11 @@ def main():
                 robot.set_joint_position_target(full_target)
             else:
                 robot.set_joint_position_target(hold_joint_pos)
+
             scene.write_data_to_sim()
             sim.step()
             scene.update(sim_dt)
-            
+
             step_count += 1
 
     except KeyboardInterrupt:
