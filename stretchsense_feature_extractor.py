@@ -103,8 +103,11 @@ class RH56Features:
 
 @dataclass
 class StretchSenseFeatureExtractorConfig:
-    pip_weight: float = 0.55
-    dip_weight: float = 0.45
+    #pip_weight: float = 0.55
+    #dip_weight: float = 0.45
+    pip_weight: float = 0.60
+    dip_weight: float = 0.40
+    #thumb_tip_weight: float = 0.15
     thumb_tip_weight: float = 0.15
     thumb_opposition_axis: tuple[float, float, float] = (0.0, 1.0, 0.0)
     default_closed_values: Dict[str, float] = field(
@@ -112,7 +115,6 @@ class StretchSenseFeatureExtractorConfig:
             "thumb_cmc_flex": 35.0,
             "thumb_mcp_flex": 55.0,
             "thumb_dip_flex": 65.0,
-            #"thumb_opposition": 35.0,
             "thumb_opposition": 45.0,
             "index_proximal_flex": 75.0,
             "index_distal_flex": 95.0,

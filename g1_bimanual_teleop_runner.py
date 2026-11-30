@@ -47,6 +47,7 @@ Type in the terminal and press Enter:
 
 import argparse
 import asyncio
+import csv
 import math
 import os
 import sys
@@ -80,6 +81,15 @@ parser.add_argument("--pos-scale", type=float, default=1.0)
 parser.add_argument("--disable-orientation", action="store_true")
 parser.add_argument("--control-decimation", type=int, default=1)
 parser.add_argument("--debug", action="store_true")
+parser.add_argument(
+    "--log-ik-csv",
+    type=str,
+    nargs="?",
+    const=os.path.join(THIS_DIR, "ik_track_log.csv"),
+    default=None,
+    help="Record per-control-step IK target vs simulated wrist pose to a CSV file. "
+    "Use without a value for the default path next to this script.",
+)
 
 # Mock arm input options
 parser.add_argument("--mock-motion-mode", type=str, default="circle", choices=["circle", "figure8", "reach", "noise"])
@@ -113,7 +123,7 @@ parser.add_argument(
 )
 parser.add_argument("--print-status", action="store_true")
 parser.add_argument("--status-hz", type=float, default=2.0)
-parser.add_argument("--smoothing-alpha", type=float, default=0.15)
+parser.add_argument("--smoothing-alpha", type=float, default=0.99)
 parser.set_defaults(auto_capture_open=True)
 parser.add_argument("--auto-capture-open", dest="auto_capture_open", action="store_true")
 parser.add_argument("--no-auto-capture-open", dest="auto_capture_open", action="store_false")
@@ -121,6 +131,21 @@ parser.add_argument("--auto-capture-closed-delay", type=float, default=0.0)
 parser.set_defaults(enable_left_hand=True, enable_right_hand=True)
 parser.add_argument("--no-left-hand", dest="enable_left_hand", action="store_false")
 parser.add_argument("--no-right-hand", dest="enable_right_hand", action="store_false")
+
+#test------------------------------------------------------
+#STEP_TEST_ENABLED = True
+#STEP_TEST_PERIOD_SEC = 1.0
+
+#STEP_OPEN_TARGETS = np.array(
+#    [0.0, 0.10, 0.0, 0.0, 0.10, 0.0, 0.10, 0.0, 0.10, 0.0, 0.10, 0.0],
+#    dtype=np.float64,
+#)
+
+#STEP_CLOSE_TARGETS = np.array(
+#    [1.40, 0.31, 0.50, 0.38, 1.03, 1.14, 1.30, 1.40, 1.30, 1.40, 1.35, 1.45],
+#    dtype=np.float64,
+#)
+#test------------------------------------------------------
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -298,6 +323,56 @@ def euler_xyz_deg_to_rotmat(euler_deg: np.ndarray) -> np.ndarray:
     ry_m = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]], dtype=np.float64)
     rz_m = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
     return rz_m @ ry_m @ rx_m
+
+
+def quat_wxyz_to_rotmat(q: np.ndarray) -> np.ndarray:
+    """四元数 (w, x, y, z) 转旋转矩阵。"""
+    w, x, y, z = (float(v) for v in q)
+    norm = math.sqrt(w * w + x * x + y * y + z * z)
+    if norm < 1e-12:
+        return np.eye(3, dtype=np.float64)
+    w, x, y, z = w / norm, x / norm, y / norm, z / norm
+    return np.array(
+        [
+            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def rotmat_to_quat_wxyz(r: np.ndarray) -> np.ndarray:
+    """旋转矩阵转四元数 (w, x, y, z)，Shepperd 分支法，w 统一取正值。"""
+    m = np.asarray(r, dtype=np.float64)
+    trace = m[0, 0] + m[1, 1] + m[2, 2]
+    if trace > 0.0:
+        s = math.sqrt(trace + 1.0) * 2.0
+        q = np.array(
+            [0.25 * s, (m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s]
+        )
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2.0
+        q = np.array(
+            [(m[2, 1] - m[1, 2]) / s, 0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s]
+        )
+    elif m[1, 1] > m[2, 2]:
+        s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2.0
+        q = np.array(
+            [(m[0, 2] - m[2, 0]) / s, (m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s]
+        )
+    else:
+        s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2.0
+        q = np.array(
+            [(m[1, 0] - m[0, 1]) / s, (m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s]
+        )
+    q = q / np.linalg.norm(q)
+    return -q if q[0] < 0.0 else q
+
+
+def pose7_to_transform(pose: np.ndarray) -> np.ndarray:
+    """(x, y, z, qw, qx, qy, qz) 转 4x4 变换矩阵。"""
+    return make_transform(quat_wxyz_to_rotmat(pose[3:7]), pose[:3])
 
 
 def convert_steamvr_to_robot_frame(t_vr: np.ndarray) -> np.ndarray:
@@ -540,6 +615,80 @@ def print_status(states: Dict[str, HandRuntimeState], last_status_time: float) -
     return now
 
 
+class IkTrackLogger:
+    """按控制步记录 IK 目标位姿与仿真实际手腕位姿，用于反推等效跟踪增益。
+
+    目标位姿来自 tracker 链路（``wrist0_base @ delta``），位于 URDF 根系（pelvis）；
+    实际位姿取自 ``robot.data.body_pose_w``，并统一换算到 pelvis 坐标系后再比较。
+    每行同时给出位置误差模长与旋转误差角，可直接拟合 e_{k+1} = (1 - gain_eff) * e_k。
+    """
+
+    SIDES = ("left", "right")
+
+    def __init__(
+        self,
+        path: str,
+        body_names,
+        base_body_name: str,
+        side_body_names: Dict[str, str],
+    ) -> None:
+        self._path = path
+        self._base_index = self._resolve_body_index(body_names, base_body_name)
+        self._side_indices = {
+            side: self._resolve_body_index(body_names, side_body_names[side]) for side in self.SIDES
+        }
+        self._file = open(path, "w", newline="", encoding="utf-8")
+        self._writer = csv.writer(self._file)
+        self._writer.writerow(self._header())
+        self._rows = 0
+
+    @staticmethod
+    def _resolve_body_index(body_names, name: str) -> int:
+        names = list(body_names)
+        if name not in names:
+            raise ValueError(f"Body '{name}' not found in articulation. Available: {names}")
+        return names.index(name)
+
+    @staticmethod
+    def _header() -> list:
+        header = ["t_sec", "step"]
+        for side in IkTrackLogger.SIDES:
+            tag = "L" if side == "left" else "R"
+            header += [f"{tag}_tgt_p{axis}" for axis in "xyz"]
+            header += [f"{tag}_tgt_q{axis}" for axis in ("w", "x", "y", "z")]
+            header += [f"{tag}_act_p{axis}" for axis in "xyz"]
+            header += [f"{tag}_act_q{axis}" for axis in ("w", "x", "y", "z")]
+            header += [f"{tag}_err_pos", f"{tag}_err_rot_rad"]
+        return header
+
+    def log(self, t_sec: float, step: int, robot, targets: Dict[str, np.ndarray]) -> None:
+        poses = robot.data.body_pose_w[0].detach().cpu().numpy()
+        base_inv = invert_transform(pose7_to_transform(poses[self._base_index]))
+
+        row: list = [f"{t_sec:.6f}", step]
+        for side in self.SIDES:
+            target = np.asarray(targets[side], dtype=np.float64)
+            actual = base_inv @ pose7_to_transform(poses[self._side_indices[side]])
+
+            rot_err = target[:3, :3].T @ actual[:3, :3]
+            angle = math.acos(float(np.clip((np.trace(rot_err) - 1.0) * 0.5, -1.0, 1.0)))
+
+            row += [float(v) for v in target[:3, 3]]
+            row += [float(v) for v in rotmat_to_quat_wxyz(target[:3, :3])]
+            row += [float(v) for v in actual[:3, 3]]
+            row += [float(v) for v in rotmat_to_quat_wxyz(actual[:3, :3])]
+            row += [float(np.linalg.norm(actual[:3, 3] - target[:3, 3])), angle]
+
+        self._writer.writerow(row)
+        self._rows += 1
+        if self._rows % 200 == 0:
+            self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()
+        print(f"[LOG] IK track log written: {self._path} ({self._rows} rows)")
+
+
 def main() -> None:
     sim_cfg = sim_utils.SimulationCfg(device=args_cli.device)
     sim = SimulationContext(sim_cfg)
@@ -548,7 +697,7 @@ def main() -> None:
     #robot view
     #sim.set_camera_view([1.0, -0.5, 1.6], [0.5, -0.5, 0.8])
     #sim.set_camera_view([1.0, -0.5, 1.8], [0.5, -0.5, 0.8])
-    sim.set_camera_view([1.2, -0.05, 0.9], [0.5, -0.5, 0.7])
+    sim.set_camera_view([1.0, -0.05, 0.9], [0.5, -0.5, 0.7])
 
     scene_cfg = G1PickPlaceSceneCfg(num_envs=1, env_spacing=2.0, replicate_physics=True)
     scene = InteractiveScene(scene_cfg)
@@ -572,6 +721,15 @@ def main() -> None:
     sim.step()
     scene.update(sim.get_physics_dt())
 
+#---------------test--------------------------
+#    if "hands" in g1_cfg.actuators:
+#        hands_cfg = g1_cfg.actuators["hands"]
+#        print("[HAND_ACTUATOR] stiffness=", getattr(hands_cfg, "stiffness", None))
+#        print("[HAND_ACTUATOR] damping=", getattr(hands_cfg, "damping", None))
+#        print("[HAND_ACTUATOR] effort_limit_sim=", getattr(hands_cfg, "effort_limit_sim", None))
+#        print("[HAND_ACTUATOR] velocity_limit_sim=", getattr(hands_cfg, "velocity_limit_sim", None))
+#---------------test--------------------------
+
     for _ in range(20):
         robot.set_joint_position_target(default_joint_pos)
         scene.write_data_to_sim()
@@ -579,16 +737,6 @@ def main() -> None:
         scene.update(sim.get_physics_dt())
 
     hold_joint_pos = robot.data.joint_pos.clone()
-    
-    waist_joint_names = [
-        "waist_yaw_joint",
-        "waist_pitch_joint",
-        "waist_roll_joint",
-    ]
-    all_joint_names = list(robot.data.joint_names)
-    waist_joint_indices = [all_joint_names.index(name) for name in waist_joint_names]
-    # 固定到启动时当前腰部姿态
-    fixed_waist_targets = hold_joint_pos[0, waist_joint_indices].clone()
 
     pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base = build_pink_controller(
         robot=robot,
@@ -596,6 +744,18 @@ def main() -> None:
         robot_cfg=g1_cfg,
     )
     hand_ctrl = build_g1_hand_controller(robot)
+
+    ik_logger = None
+    if args_cli.log_ik_csv is not None:
+        ik_logger = IkTrackLogger(
+            path=args_cli.log_ik_csv,
+            body_names=robot.data.body_names,
+            base_body_name=PINK_BASE_FRAME,
+            side_body_names={
+                "left": PINK_LEFT_WRIST_FRAME,
+                "right": PINK_RIGHT_WRIST_FRAME,
+            },
+        )
 
     left_mount = make_transform(
         euler_xyz_deg_to_rotmat(LEFT_TRACKER_MOUNT_EULER_XYZ_DEG),
@@ -659,6 +819,8 @@ def main() -> None:
     print("[INFO] Hand commands: o/c/ol/or/cl/cr/r/rl/rr/re/q")
     if args_cli.enable_wrist_clamp:
         print("[INFO] Wrist workspace clamp is ENABLED.")
+    if ik_logger is not None:
+        print(f"[INFO] IK track CSV logging: {args_cli.log_ik_csv}")
     if args_cli.debug:
         print("[DEBUG] hand joint mapping:", hand_ctrl.get_joint_debug_info())
 
@@ -683,7 +845,6 @@ def main() -> None:
                         default_joint_pos=default_joint_pos,
                         default_joint_vel=default_joint_vel,
                     )
-                    fixed_waist_targets = hold_joint_pos[0, waist_joint_indices].clone()
                     last_arm_joint_targets = None
                     arm_tracking_frozen = False
                     calibrator.reset()
@@ -784,6 +945,13 @@ def main() -> None:
                     if step_count % args_cli.control_decimation == 0:
                         curr_joint_pos = robot.data.joint_pos[0].detach().cpu().numpy()
                         last_arm_joint_targets = pink_ctrl.compute(curr_joint_pos=curr_joint_pos, dt=control_dt)
+                        if ik_logger is not None:
+                            ik_logger.log(
+                                now,
+                                step_count,
+                                robot,
+                                {"left": left_target, "right": right_target},
+                            )
 
                     if last_arm_joint_targets is not None:
                         full_target[0, controlled_joint_indices] = last_arm_joint_targets
@@ -803,11 +971,26 @@ def main() -> None:
                 right_targets=states["right"].latest_targets if states["right"].enabled else None,
             )
 
-            # 强制锁定 waist，不参与遥操作更新
-            full_target[0, waist_joint_indices] = fixed_waist_targets
-
             robot.set_joint_position_target(full_target)
-
+#-----------------test-------------------------------------
+#            if STEP_TEST_ENABLED:
+#                phase = (time.perf_counter() % (2.0 * STEP_TEST_PERIOD_SEC)) < STEP_TEST_PERIOD_SEC
+#                step_targets = STEP_CLOSE_TARGETS if phase else STEP_OPEN_TARGETS
+#                full_target = hand_ctrl.apply_to_full_target(
+#                    full_target,
+#                    left_targets=step_targets,
+#                   right_targets=step_targets,
+#                )
+#           else:
+#                full_target = hand_ctrl.apply_to_full_target(
+#                    full_target,
+#                    left_targets=states["left"].latest_targets if states["left"].enabled else None,
+#                    right_targets=states["right"].latest_targets if states["right"].enabled else None,
+#                )
+#
+#            robot.set_joint_position_target(full_target)
+#-----------------test-------------------------------------
+            
             if args_cli.print_status:
                 last_status_time = print_status(states, last_status_time)
 
@@ -829,6 +1012,8 @@ def main() -> None:
         command_reader.stop()
         receiver_thread.stop()
         trackers.shutdown()
+        if ik_logger is not None:
+            ik_logger.close()
         simulation_app.close()
 
 

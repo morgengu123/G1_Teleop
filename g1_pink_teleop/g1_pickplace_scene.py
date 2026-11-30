@@ -10,7 +10,7 @@ from isaaclab_assets.robots.unitree import G1_29DOF_CFG
 
 
 ENV_USD = Path("/home/chen/Isaaclab/IsaacLab/scripts/teleop/assets/Xcell.usd")
-ROBOT_USD = Path("/home/chen/Isaaclab/IsaacLab/scripts/teleop/assets/g1.usd")
+ROBOT_USD = Path("/home/chen/Isaaclab/IsaacLab/scripts/teleop/assets/g1_simple2.usd")
 
 if not ENV_USD.is_file():
     raise FileNotFoundError(f"Pick-place environment USD not found: {ENV_USD}")
@@ -36,6 +36,7 @@ if "hands" in g1_cfg.actuators:
     #g1_cfg.actuators["hands"].stiffness = 2000
     g1_cfg.actuators["hands"].stiffness = 10000
     g1_cfg.actuators["hands"].damping = 2
+
 
 # Pick-and-place setup: keep the base fixed in front of the workbench, but
 # enable gravity so later grasping and placing tasks use realistic dynamics.
@@ -71,3 +72,4 @@ class G1PickPlaceSceneCfg(InteractiveSceneCfg):
     #)
 
     robot = g1_cfg
+
