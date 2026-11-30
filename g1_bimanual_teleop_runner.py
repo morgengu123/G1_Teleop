@@ -78,7 +78,7 @@ parser.add_argument("--left-tracker-serial", type=str, default=None)
 parser.add_argument("--right-tracker-serial", type=str, default=None)
 parser.add_argument("--pos-scale", type=float, default=1.0)
 parser.add_argument("--disable-orientation", action="store_true")
-parser.add_argument("--control-decimation", type=int, default=4)
+parser.add_argument("--control-decimation", type=int, default=1)
 parser.add_argument("--debug", action="store_true")
 
 # Mock arm input options
@@ -113,7 +113,7 @@ parser.add_argument(
 )
 parser.add_argument("--print-status", action="store_true")
 parser.add_argument("--status-hz", type=float, default=2.0)
-parser.add_argument("--smoothing-alpha", type=float, default=0.35)
+parser.add_argument("--smoothing-alpha", type=float, default=0.15)
 parser.set_defaults(auto_capture_open=True)
 parser.add_argument("--auto-capture-open", dest="auto_capture_open", action="store_true")
 parser.add_argument("--no-auto-capture-open", dest="auto_capture_open", action="store_false")
@@ -400,45 +400,83 @@ def capture_closed_reference(state: HandRuntimeState, frame: Optional[HandKinema
     return True
 
 
-def process_command(cmd: str, states: Dict[str, HandRuntimeState], frames: Dict[str, Optional[HandKinematicFrame]]) -> bool:
+def process_command(
+    cmd: str,
+    states: Dict[str, HandRuntimeState],
+    frames: Dict[str, Optional[HandKinematicFrame]],
+) -> tuple[bool, bool]:
     if cmd == "q":
         print("[Runner] Quit requested.")
-        return False
+        return False, False
+    if cmd == "re":
+        print("[Runner] Scene reset requested.")
+        return True, True
     if cmd == "r":
         for state in states.values():
             reset_hand_state(state)
         print("[Runner] Cleared all hand calibration.")
-        return True
+        return True, False
     if cmd == "rl":
         reset_hand_state(states["left"])
         print("[Runner] Cleared left-hand calibration.")
-        return True
+        return True, False
     if cmd == "rr":
         reset_hand_state(states["right"])
         print("[Runner] Cleared right-hand calibration.")
-        return True
+        return True, False
     if cmd == "o":
         capture_open_reference(states["left"], frames["left"])
         capture_open_reference(states["right"], frames["right"])
-        return True
+        return True, False
     if cmd == "ol":
         capture_open_reference(states["left"], frames["left"])
-        return True
+        return True, False
     if cmd == "or":
         capture_open_reference(states["right"], frames["right"])
-        return True
+        return True, False
     if cmd == "c":
         capture_closed_reference(states["left"], frames["left"])
         capture_closed_reference(states["right"], frames["right"])
-        return True
+        return True, False
     if cmd == "cl":
         capture_closed_reference(states["left"], frames["left"])
-        return True
+        return True, False
     if cmd == "cr":
         capture_closed_reference(states["right"], frames["right"])
-        return True
+        return True, False
     print(f"[Runner] Unknown command: {cmd}")
-    return True
+    return True, False
+
+
+def reset_scene_state(
+    sim: SimulationContext,
+    scene: InteractiveScene,
+    robot,
+    default_root_state: torch.Tensor,
+    default_joint_pos: torch.Tensor,
+    default_joint_vel: torch.Tensor,
+) -> torch.Tensor:
+    print("[Runner] Resetting scene state to authored defaults...")
+    sim.reset()
+    scene.reset()
+    scene.update(sim.get_physics_dt())
+
+    robot.write_root_pose_to_sim(default_root_state[:, :7])
+    robot.write_root_velocity_to_sim(default_root_state[:, 7:])
+    robot.write_joint_state_to_sim(default_joint_pos, default_joint_vel)
+    robot.set_joint_position_target(default_joint_pos)
+    scene.write_data_to_sim()
+    sim.step()
+    scene.update(sim.get_physics_dt())
+
+    for _ in range(10):
+        robot.set_joint_position_target(default_joint_pos)
+        scene.write_data_to_sim()
+        sim.step()
+        scene.update(sim.get_physics_dt())
+
+    print("[Runner] Scene reset complete.")
+    return robot.data.joint_pos.clone()
 
 
 def maybe_auto_capture_open(state: HandRuntimeState, frame: Optional[HandKinematicFrame]) -> None:
@@ -508,8 +546,9 @@ def main() -> None:
     #casual view
     #sim.set_camera_view([2.5, -2.5, 2.0], [0.0, 0.0, 0.9])
     #robot view
-    sim.set_camera_view([1.0, -0.5, 1.6], [0.5, -0.5, 0.8])
+    #sim.set_camera_view([1.0, -0.5, 1.6], [0.5, -0.5, 0.8])
     #sim.set_camera_view([1.0, -0.5, 1.8], [0.5, -0.5, 0.8])
+    sim.set_camera_view([1.2, -0.05, 0.9], [0.5, -0.5, 0.7])
 
     scene_cfg = G1PickPlaceSceneCfg(num_envs=1, env_spacing=2.0, replicate_physics=True)
     scene = InteractiveScene(scene_cfg)
@@ -540,6 +579,16 @@ def main() -> None:
         scene.update(sim.get_physics_dt())
 
     hold_joint_pos = robot.data.joint_pos.clone()
+    
+    waist_joint_names = [
+        "waist_yaw_joint",
+        "waist_pitch_joint",
+        "waist_roll_joint",
+    ]
+    all_joint_names = list(robot.data.joint_names)
+    waist_joint_indices = [all_joint_names.index(name) for name in waist_joint_names]
+    # 固定到启动时当前腰部姿态
+    fixed_waist_targets = hold_joint_pos[0, waist_joint_indices].clone()
 
     pink_ctrl, left_task, right_task, controlled_joint_indices, left_wrist0_base, right_wrist0_base = build_pink_controller(
         robot=robot,
@@ -607,7 +656,7 @@ def main() -> None:
     print(f"[INFO] Hand smoothing alpha: {args_cli.smoothing_alpha:.2f}")
     print(f"[INFO] Hand auto open capture: {args_cli.auto_capture_open}")
     print(f"[INFO] Hand auto closed delay: {args_cli.auto_capture_closed_delay:.2f}s")
-    print("[INFO] Hand commands: o/c/ol/or/cl/cr/r/rl/rr/q")
+    print("[INFO] Hand commands: o/c/ol/or/cl/cr/r/rl/rr/re/q")
     if args_cli.enable_wrist_clamp:
         print("[INFO] Wrist workspace clamp is ENABLED.")
     if args_cli.debug:
@@ -622,8 +671,25 @@ def main() -> None:
 
             cmd = command_reader.get_nowait()
             if cmd is not None:
-                if not process_command(cmd, states, frames):
+                keep_running, reset_scene_requested = process_command(cmd, states, frames)
+                if not keep_running:
                     break
+                if reset_scene_requested:
+                    hold_joint_pos = reset_scene_state(
+                        sim=sim,
+                        scene=scene,
+                        robot=robot,
+                        default_root_state=default_root_state,
+                        default_joint_pos=default_joint_pos,
+                        default_joint_vel=default_joint_vel,
+                    )
+                    fixed_waist_targets = hold_joint_pos[0, waist_joint_indices].clone()
+                    last_arm_joint_targets = None
+                    arm_tracking_frozen = False
+                    calibrator.reset()
+                    last_wait_tracker = 0.0
+                    print("[INFO] Scene objects reset. Arms will auto-calibrate again.")
+                    continue
 
             for side in ("left", "right"):
                 state = states[side]
@@ -736,6 +802,10 @@ def main() -> None:
                 left_targets=states["left"].latest_targets if states["left"].enabled else None,
                 right_targets=states["right"].latest_targets if states["right"].enabled else None,
             )
+
+            # 强制锁定 waist，不参与遥操作更新
+            full_target[0, waist_joint_indices] = fixed_waist_targets
+
             robot.set_joint_position_target(full_target)
 
             if args_cli.print_status:
@@ -764,4 +834,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

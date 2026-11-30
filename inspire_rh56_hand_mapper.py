@@ -56,12 +56,12 @@ class InspireRH56HandMapperConfig:
     closed_positions: Dict[str, float] = field(
         default_factory=lambda: {
             # Favor pinch formation over pure lateral adduction at the thumb base.
-            "thumb_opposition": 1.00,
-            "thumb_cmc": 0.70,
-            "thumb_mcp": 0.90,
-            "thumb_dip": 0.95,
-            "index_proximal": 1.30,
-            "index_distal": 1.40,
+            "thumb_opposition": 1.40,
+            "thumb_cmc": 0.31,
+            "thumb_mcp": 0.50,
+            "thumb_dip": 0.38,
+            "index_proximal": 1.03,
+            "index_distal": 1.14,
             "middle_proximal": 1.30,
             "middle_distal": 1.40,
             "ring_proximal": 1.30,

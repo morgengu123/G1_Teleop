@@ -18,7 +18,7 @@ from .math_utils import make_transform
 # Local asset paths
 # -----------------------------------------------------------------------------
 
-G1_LOCAL_DIR = Path("~/masterarbeit/g1_description").expanduser()
+G1_LOCAL_DIR = Path("~/Isaaclab/IsaacLab/scripts/teleop/assets").expanduser()
 
 # 改成你本地真实 URDF 文件名
 G1_LOCAL_URDF = G1_LOCAL_DIR / "g1_29dof_rev_1_0_with_inspire_hand_FTP.urdf"
@@ -60,9 +60,9 @@ CONTROLLED_JOINT_NAMES = [
     "right_wrist_pitch_joint",
     "right_wrist_roll_joint",
     "right_wrist_yaw_joint",
-    "waist_yaw_joint",
-    "waist_pitch_joint",
-    "waist_roll_joint",
+#    "waist_yaw_joint",
+#    "waist_pitch_joint",
+#    "waist_roll_joint",
 ]
 
 def transform_to_pin_se3(t: np.ndarray) -> pin.SE3:
@@ -110,9 +110,9 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
             "right_shoulder_pitch_joint",
             "right_shoulder_roll_joint",
             "right_shoulder_yaw_joint",
-            "waist_yaw_joint",
-            "waist_pitch_joint",
-            "waist_roll_joint",
+#            "waist_yaw_joint",
+#            "waist_pitch_joint",
+#            "waist_roll_joint",
         ],
         gain=0.3,
     )

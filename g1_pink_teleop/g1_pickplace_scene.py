@@ -33,8 +33,9 @@ if "hands" in g1_cfg.actuators:
         ".*_ring_.*",
         ".*_little_.*",
     ]
-    g1_cfg.actuators["hands"].stiffness = 100
-    g1_cfg.actuators["hands"].damping = 6
+    #g1_cfg.actuators["hands"].stiffness = 2000
+    g1_cfg.actuators["hands"].stiffness = 10000
+    g1_cfg.actuators["hands"].damping = 2
 
 # Pick-and-place setup: keep the base fixed in front of the workbench, but
 # enable gravity so later grasping and placing tasks use realistic dynamics.
@@ -47,7 +48,8 @@ if g1_cfg.spawn.rigid_props is not None:
 
 # Place the robot in front of the workbench. Rotation is quaternion wxyz and
 # corresponds to a 180 deg yaw around the z axis.
-g1_cfg.init_state.pos = (1.0, -0.5, 0.75)
+#g1_cfg.init_state.pos = (1.0, -0.5, 0.75)
+g1_cfg.init_state.pos = (1.0, -0.5, 0.70)
 g1_cfg.init_state.rot = (0.0, 0.0, 0.0, 1.0)
 
 
@@ -69,4 +71,3 @@ class G1PickPlaceSceneCfg(InteractiveSceneCfg):
     #)
 
     robot = g1_cfg
-

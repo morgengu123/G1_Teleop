@@ -112,7 +112,8 @@ class StretchSenseFeatureExtractorConfig:
             "thumb_cmc_flex": 35.0,
             "thumb_mcp_flex": 55.0,
             "thumb_dip_flex": 65.0,
-            "thumb_opposition": 35.0,
+            #"thumb_opposition": 35.0,
+            "thumb_opposition": 45.0,
             "index_proximal_flex": 75.0,
             "index_distal_flex": 95.0,
             "middle_proximal_flex": 80.0,
@@ -273,3 +274,4 @@ class StretchSenseFeatureExtractor:
     def _weighted_sum(v1: float, v2: float, w1: float, w2: float) -> float:
         denom = max(w1 + w2, 1e-6)
         return (w1 * v1 + w2 * v2) / denom
+
