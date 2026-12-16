@@ -103,11 +103,8 @@ class RH56Features:
 
 @dataclass
 class StretchSenseFeatureExtractorConfig:
-    #pip_weight: float = 0.55
-    #dip_weight: float = 0.45
     pip_weight: float = 0.60
     dip_weight: float = 0.40
-    #thumb_tip_weight: float = 0.15
     thumb_tip_weight: float = 0.15
     thumb_opposition_axis: tuple[float, float, float] = (0.0, 1.0, 0.0)
     default_closed_values: Dict[str, float] = field(
@@ -129,11 +126,8 @@ class StretchSenseFeatureExtractorConfig:
 
 
 class StretchSenseFeatureExtractor:
-    """Extract RH56DFTP-friendly finger features from StretchSense local joint orientations.
-
-    The receiver exposes local joint transforms. For teleoperation, it is usually
-    more stable to convert those local quaternions into normalized curl features
-    than to treat them as robot joint targets directly.
+    """
+    Extract RH56DFTP-friendly finger features from StretchSense local joint orientations.
     """
 
     def __init__(self, config: Optional[StretchSenseFeatureExtractorConfig] = None) -> None:

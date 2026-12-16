@@ -19,11 +19,7 @@ from .math_utils import make_transform
 # -----------------------------------------------------------------------------
 
 G1_LOCAL_DIR = Path("~/Isaaclab/IsaacLab/scripts/teleop/assets").expanduser()
-
-# 改成你本地真实 URDF 文件名
 G1_LOCAL_URDF = G1_LOCAL_DIR / "g1_29dof_rev_1_0_with_inspire_hand_FTP.urdf"
-
-# mesh_path 给到描述根目录即可，让 URDF 内的 meshes/ 相对路径可解析
 G1_LOCAL_MESH_DIR = G1_LOCAL_DIR
 
 if not G1_LOCAL_URDF.is_file():
@@ -31,7 +27,6 @@ if not G1_LOCAL_URDF.is_file():
 
 # -----------------------------------------------------------------------------
 # Pink frame names
-# Confirmed from your local URDF grep
 # -----------------------------------------------------------------------------
 
 PINK_BASE_FRAME = "pelvis"
@@ -60,9 +55,6 @@ CONTROLLED_JOINT_NAMES = [
     "right_wrist_pitch_joint",
     "right_wrist_roll_joint",
     "right_wrist_yaw_joint",
-#    "waist_yaw_joint",
-#    "waist_pitch_joint",
-#    "waist_roll_joint",
 ]
 
 def transform_to_pin_se3(t: np.ndarray) -> pin.SE3:
@@ -86,10 +78,6 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
     left_task = LocalFrameTask(
         frame=PINK_LEFT_WRIST_FRAME,
         base_link_frame_name=PINK_BASE_FRAME,
-#        position_cost=8.0,
-#        orientation_cost=2.0,
-#        lm_damping=10.0,
-#        gain=0.5,
         position_cost=8.0,
         orientation_cost=2.0,
         lm_damping=2.0,
@@ -98,10 +86,6 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
     right_task = LocalFrameTask(
         frame=PINK_RIGHT_WRIST_FRAME,
         base_link_frame_name=PINK_BASE_FRAME,
-#        position_cost=8.0,
-#        orientation_cost=2.0,
-#        lm_damping=10.0,
-#        gain=0.5,
         position_cost=8.0,
         orientation_cost=2.0,
         lm_damping=2.0,
@@ -118,9 +102,6 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
             "right_shoulder_pitch_joint",
             "right_shoulder_roll_joint",
             "right_shoulder_yaw_joint",
-#            "waist_yaw_joint",
-#            "waist_pitch_joint",
-#            "waist_roll_joint",
         ],
         gain=0.3,
     )
@@ -150,9 +131,6 @@ def build_pink_controller(robot, sim_device: str, robot_cfg):
     vl_ctrl = np.array(pink_ctrl.pink_configuration.model.velocityLimit, dtype=np.float64)
     print("[PINK] controlled velocityLimit min/max:", float(vl_ctrl.min()), float(vl_ctrl.max()))
 
-    # IMPORTANT:
-    # configclass may deepcopy task objects.
-    # The controller really uses the task instances stored in pink_ctrl.cfg.variable_input_tasks.
     controller_left_task = pink_ctrl.cfg.variable_input_tasks[0]
     controller_right_task = pink_ctrl.cfg.variable_input_tasks[1]
 

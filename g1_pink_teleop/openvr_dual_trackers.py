@@ -18,7 +18,7 @@ class DualOpenVRTrackers:
         try:
             self.vr = openvr.init(openvr.VRApplication_Other)
         except Exception as e:
-            raise RuntimeError(f"无法连接 SteamVR: {e}") from e
+            raise RuntimeError(f"can't connect to SteamVR: {e}") from e
 
         self.poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
         self.left_tracker: Optional[TrackerInfo] = None
@@ -47,7 +47,7 @@ class DualOpenVRTrackers:
     def _resolve_dual_trackers(self):
         trackers = self._list_trackers()
         if len(trackers) < 2:
-            raise RuntimeError("未检测到至少两个 Vive Tracker（GenericTracker）。")
+            raise RuntimeError("At least two Vive Trackers（GenericTracker）were not detected.")
 
         if self.debug:
             print("[OpenVR] Detected trackers:")
@@ -58,21 +58,21 @@ class DualOpenVRTrackers:
 
         if self.left_serial is not None:
             if self.left_serial not in serial_map:
-                raise RuntimeError(f"未找到左 tracker 序列号: {self.left_serial}")
+                raise RuntimeError(f"left tracker serial not fund: {self.left_serial}")
             left = serial_map[self.left_serial]
         else:
             left = trackers[0]
 
         if self.right_serial is not None:
             if self.right_serial not in serial_map:
-                raise RuntimeError(f"未找到右 tracker 序列号: {self.right_serial}")
+                raise RuntimeError(f"right tracker serial not fund: {self.right_serial}")
             right = serial_map[self.right_serial]
         else:
             candidates = [t for t in trackers if t.index != left.index]
             right = candidates[0]
 
         if left.index == right.index:
-            raise RuntimeError("左右 tracker 解析到了同一个设备。")
+            raise RuntimeError("The left and right trackers detected the same device.")
 
         self.left_tracker = left
         self.right_tracker = right

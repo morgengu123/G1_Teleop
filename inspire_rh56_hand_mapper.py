@@ -55,19 +55,6 @@ class InspireRH56HandMapperConfig:
     )
     closed_positions: Dict[str, float] = field(
         default_factory=lambda: {
-            # Favor pinch formation over pure lateral adduction at the thumb base.
-            #"thumb_opposition": 1.40,
-            #"thumb_cmc": 0.31,
-            #"thumb_mcp": 0.50,
-            #"thumb_dip": 0.38,
-            #"index_proximal": 1.03,
-            #"index_distal": 1.14,
-            #"middle_proximal": 1.30,
-            #"middle_distal": 1.40,
-            #"ring_proximal": 1.30,
-            #"ring_distal": 1.40,
-            #"pinky_proximal": 1.35,
-            #"pinky_distal": 1.45,
             "thumb_opposition": 1.16,
             "thumb_cmc": 0.40,
             "thumb_mcp": 0.35,
@@ -85,10 +72,8 @@ class InspireRH56HandMapperConfig:
 
 
 class InspireRH56HandMapper:
-    """Map normalized RH56 features to robot joint targets.
-
-    All output values are continuous targets between `open_positions` and
-    `closed_positions`. Tune those two dictionaries to match your actual hand.
+    """
+    Map normalized RH56 features to robot joint targets.
     """
 
     def __init__(self, config: InspireRH56HandMapperConfig | None = None) -> None:
@@ -161,4 +146,3 @@ class InspireRH56HandMapper:
         open_pos = float(self.config.open_positions[joint_name])
         closed_pos = float(self.config.closed_positions[joint_name])
         return open_pos + t * (closed_pos - open_pos)
-

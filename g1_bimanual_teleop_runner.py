@@ -10,25 +10,9 @@ Data flow
 
 Usage examples
 ==============
-
-1) Real trackers + real StretchSense hands:
     ./isaaclab.sh -p scripts/teleop/g1_bimanual_teleop_runner.py \
         --input-source openvr \
         --listen-port 5000
-
-2) Mock arms + real hands:
-    ./isaaclab.sh -p scripts/teleop/g1_bimanual_teleop_runner.py \
-        --input-source mock \
-        --listen-port 5000
-
-3) Hands only debug while keeping arms in hold pose:
-    ./isaaclab.sh -p scripts/teleop/g1_bimanual_teleop_runner.py \
-        --input-source mock \
-        --mock-motion-mode noise \
-        --mock-translation-scale 0.0 \
-        --mock-orientation-scale-deg 0.0 \
-        --listen-port 5000 \
-        --print-status
 
 Hand calibration commands
 =========================
@@ -121,21 +105,6 @@ parser.add_argument("--auto-capture-closed-delay", type=float, default=0.0)
 parser.set_defaults(enable_left_hand=True, enable_right_hand=True)
 parser.add_argument("--no-left-hand", dest="enable_left_hand", action="store_false")
 parser.add_argument("--no-right-hand", dest="enable_right_hand", action="store_false")
-
-#test------------------------------------------------------
-#STEP_TEST_ENABLED = True
-#STEP_TEST_PERIOD_SEC = 1.0
-
-#STEP_OPEN_TARGETS = np.array(
-#    [0.0, 0.10, 0.0, 0.0, 0.10, 0.0, 0.10, 0.0, 0.10, 0.0, 0.10, 0.0],
-#    dtype=np.float64,
-#)
-
-#STEP_CLOSE_TARGETS = np.array(
-#    [1.40, 0.31, 0.50, 0.38, 1.03, 1.14, 1.30, 1.40, 1.30, 1.40, 1.35, 1.45],
-#    dtype=np.float64,
-#)
-#test------------------------------------------------------
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -561,8 +530,6 @@ def main() -> None:
     #casual view
     #sim.set_camera_view([2.5, -2.5, 2.0], [0.0, 0.0, 0.9])
     #robot view
-    #sim.set_camera_view([1.0, -0.5, 1.6], [0.5, -0.5, 0.8])
-    #sim.set_camera_view([1.0, -0.5, 1.8], [0.5, -0.5, 0.8])
     sim.set_camera_view([1.0, -0.05, 0.9], [0.5, -0.5, 0.7])
 
     scene_cfg = G1PickPlaceSceneCfg(num_envs=1, env_spacing=2.0, replicate_physics=True)
@@ -586,15 +553,6 @@ def main() -> None:
     scene.write_data_to_sim()
     sim.step()
     scene.update(sim.get_physics_dt())
-
-#---------------test--------------------------
-#    if "hands" in g1_cfg.actuators:
-#        hands_cfg = g1_cfg.actuators["hands"]
-#        print("[HAND_ACTUATOR] stiffness=", getattr(hands_cfg, "stiffness", None))
-#        print("[HAND_ACTUATOR] damping=", getattr(hands_cfg, "damping", None))
-#        print("[HAND_ACTUATOR] effort_limit_sim=", getattr(hands_cfg, "effort_limit_sim", None))
-#        print("[HAND_ACTUATOR] velocity_limit_sim=", getattr(hands_cfg, "velocity_limit_sim", None))
-#---------------test--------------------------
 
     for _ in range(20):
         robot.set_joint_position_target(default_joint_pos)
@@ -817,24 +775,6 @@ def main() -> None:
             )
 
             robot.set_joint_position_target(full_target)
-#-----------------test-------------------------------------
-#            if STEP_TEST_ENABLED:
-#                phase = (time.perf_counter() % (2.0 * STEP_TEST_PERIOD_SEC)) < STEP_TEST_PERIOD_SEC
-#                step_targets = STEP_CLOSE_TARGETS if phase else STEP_OPEN_TARGETS
-#                full_target = hand_ctrl.apply_to_full_target(
-#                    full_target,
-#                    left_targets=step_targets,
-#                   right_targets=step_targets,
-#                )
-#           else:
-#                full_target = hand_ctrl.apply_to_full_target(
-#                    full_target,
-#                    left_targets=states["left"].latest_targets if states["left"].enabled else None,
-#                    right_targets=states["right"].latest_targets if states["right"].enabled else None,
-#                )
-#
-#            robot.set_joint_position_target(full_target)
-#-----------------test-------------------------------------
             
             if args_cli.print_status:
                 last_status_time = print_status(states, last_status_time)
